@@ -27,7 +27,9 @@ bar *k* filling at bar *k+1*'s open with fee, slippage and pool impact.
   and bleed fees/impact at this bar size.
 - **Risk guards:** 4.5% per-position trailing stop checked every bar, a
   10% portfolio drawdown guard that flattens to cash, and a late-window
-  trade-count backstop for the 8-trade guardrail.
+  trade-count backstop for the 8-trade guardrail. Exposure is explicitly
+  clamped to [0, 96%], per-symbol history is capped at 96 bars, and score
+  ties break by symbol name so ranking is fully deterministic.
 
 Backtest notes (kit dev window, 136 bars, all symbols down; rolling 72h
 windows; log-mirrored bull variant): the slow/breadth design beat the

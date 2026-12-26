@@ -36,6 +36,10 @@ const TRAIL_STOP = 0.045;
 const DD_GUARD = 0.10;
 const MIN_DELTA = 0.02; // fraction of equity; smaller adjustments are fee bleed
 const SLIPPAGE_BPS = 500; // bound only; fill price is next open regardless
+// Rolling close history kept per symbol. 96 bars covers the longest (48h)
+// momentum lookback plus the 36-bar trailing-stop peak window with margin,
+// while bounding memory/state growth on arbitrarily long replays.
+const MAX_HISTORY_BARS = 96;
 
 const closes = new Map<string, number[]>();
 let tradable = 0; // batches we could trade on (excludes warm-up)
@@ -129,10 +133,17 @@ function reviewTargets(state: BarsState): Map<string, number> {
   if (info.size === 0) return currentWeights(state, new Set());
 
   const breadth = [...info.values()].filter((v) => v.up).length / info.size;
-  let exposure = MAX_EXPOSURE * breadth * breadth;
+  // Clamp explicitly: breadth is in [0, 1] by construction, so this is a
+  // no-op today, but it keeps the max-exposure guardrail intact if the
+  // breadth definition ever changes (e.g. weighted breadth).
+  let exposure = Math.min(MAX_EXPOSURE, Math.max(0, MAX_EXPOSURE * breadth * breadth));
   if (breadth < 0.3) exposure = Math.min(exposure, 0.25);
 
-  const ranked = [...info.entries()].sort((a, b) => b[1].score - a[1].score);
+  // Tie-break by symbol name so equal scores rank identically on every run,
+  // independent of Map insertion order (determinism guardrail).
+  const ranked = [...info.entries()].sort(
+    (a, b) => b[1].score - a[1].score || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0),
+  );
   const picks = ranked.filter(([, v]) => v.mom > -0.005).slice(0, TOP_K);
   if (exposure < 0.08 || picks.length === 0) {
     // Dead/down tape: hold a token SOL position so we stay engaged, else cash.
@@ -160,7 +171,7 @@ await runBars({
       if (p !== null && p > 0) {
         const arr = closes.get(bar.symbol) ?? [];
         arr.push(p);
-        if (arr.length > 96) arr.shift();
+        if (arr.length > MAX_HISTORY_BARS) arr.shift();
         closes.set(bar.symbol, arr);
       }
     }
